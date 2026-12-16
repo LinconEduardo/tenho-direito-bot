@@ -1,0 +1,25 @@
+{
+  "name": "tenho-direito-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file=.env src/index.ts",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
+    "test": "tsx --test test/bot.test.ts",
+    "deploy": "wrangler deploy",
+    "webhook": "tsx --env-file=.env src/webhook.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "grammy": "^1.48.0",
+    "ogg-opus-decoder": "^1.7.5"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.86.0"
+  }
+}
