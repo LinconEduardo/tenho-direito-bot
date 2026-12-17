@@ -38,3 +38,7 @@ Para voltar a testar no PC: `npm run webhook -- remover`.
 - Peça a um assistente social do CRAS ou à Defensoria para revisar as regras e os textos.
 - Teste com alguns idosos, olhando onde eles travam.
 - Escreva uma política de privacidade (LGPD).
+
+## Licença
+
+MIT. Veja o arquivo `LICENSE`.
