@@ -26,6 +26,7 @@ Para voltar a testar no PC: `npm run webhook -- remover`.
 
 - `src/regras.ts`: regras do BPC e salário mínimo. **Atualizar todo janeiro.**
 - `src/conversa.ts`: perguntas e textos, independente do Telegram.
+- `src/extrair.ts`: IA que anota o que a pessoa contou (só na Cloudflare). Não decide nada.
 - `src/numeros.ts`: entende valores escritos e falados.
 - `src/audio.ts`: transcrição no próprio computador (só na versão do PC).
 - `src/bot.ts`: ligação com o Telegram.

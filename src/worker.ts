@@ -4,6 +4,8 @@ import { Buffer } from "node:buffer";
 import type { Bot } from "grammy";
 import type { Update } from "grammy/types";
 import { criarBot, descreverErro } from "./bot.ts";
+import { paraDados, pedido } from "./extrair.ts";
+import { salarioMinimo } from "./regras.ts";
 import { segredoWebhook } from "./segredo.ts";
 import type { Estado } from "./conversa.ts";
 
@@ -48,7 +50,12 @@ function obterBot(env: Env): Bot {
   return (bot ??= criarBot({
     token: env.BOT_TOKEN,
     apiRoot: env.TELEGRAM_API_ROOT,
-    privacidadeAudio: "O áudio é transcrito por um serviço de IA da Cloudflare. Nós não guardamos o áudio.",
+    privacidadeIA: "Áudios e textos podem ser lidos por uma IA da Cloudflare, só para entender a resposta. Nós não guardamos.",
+    extrair: async (texto, pergunta) =>
+      paraDados(
+        await env.AI.run("@cf/mistralai/mistral-small-3.1-24b-instruct", pedido(texto, pergunta, salarioMinimo().valor)),
+        texto,
+      ),
     loja: {
       ler: async (id) => (await conversa(id).ler()) as Estado | undefined,
       gravar: (id, estado) => conversa(id).gravar(estado),

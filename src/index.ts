@@ -18,7 +18,7 @@ setInterval(() => {
 const bot = criarBot({
   token,
   transcrever,
-  privacidadeAudio: "O áudio é transcrito no nosso próprio computador e não fica guardado.",
+  privacidadeIA: "O áudio é transcrito no nosso próprio computador e não fica guardado.",
   loja: {
     ler: async (id) => conversas.get(id)?.estado,
     gravar: async (id, estado) => void conversas.set(id, { estado, em: Date.now() }),

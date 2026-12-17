@@ -3,13 +3,19 @@ import { avaliar, salarioMinimo, type Dados, type Resposta } from "./regras.ts";
 import { lerNumero, lerRenda, normalizar } from "./numeros.ts";
 
 export type Passo =
-  | "inicio" | "idade" | "deficiencia" | "beneficio" | "pessoas" | "renda" | "confirma" | "cadunico" | "fim";
+  | "inicio" | "idade" | "deficiencia" | "beneficio" | "pessoas" | "renda" | "confirma" | "cadunico" | "resumo" | "fim";
 
-export interface Estado { passo: Passo; dados: Dados; rendaLida?: number }
+export interface Estado {
+  passo: Passo;
+  dados: Dados;
+  rendaLida?: number;
+  /** O que a IA entendeu e a pessoa ainda não confirmou. */
+  pendente?: Partial<Dados>;
+}
 export interface Botao { texto: string; valor: string }
 export interface Mensagem { texto: string; botoes?: Botao[][]; links?: Botao[] }
 export interface Turno { estado: Estado; mensagens: Mensagem[] }
-export type Entrada = { tipo: "botao"; passo: string; valor: string } | { tipo: "texto"; texto: string };
+export type Entrada = { tipo: "botao"; passo: string; valor: string } | { tipo: "texto"; texto: string; dados?: Partial<Dados> };
 
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const coluna = (...b: [string, string][]): Botao[][] => b.map(([texto, valor]) => [{ texto, valor }]);
@@ -18,6 +24,21 @@ const SIM_NAO = coluna(["✅ Sim", "sim"], ["❌ Não", "nao"], ["🤔 Não sei"
 export const AVISO =
   "⚠️ Este serviço é gratuito e NÃO é do governo nem do INSS.\n" +
   "Nunca pedimos CPF, senha, foto de documento ou dinheiro. Se alguém pedir, é golpe.";
+
+function resumir(d: Partial<Dados>): string {
+  const sn = { sim: "sim", nao: "não", naosei: "não sabe" };
+  const l: string[] = [];
+  if (d.idoso !== undefined) l.push(`Idade: ${d.idoso ? "65 anos ou mais" : "menos de 65 anos"}`);
+  if (d.deficiencia) l.push(`Deficiência ou problema de saúde de 2 anos ou mais: ${sn[d.deficiencia]}`);
+  if (d.outroBeneficio) l.push(`Já recebe benefício do INSS: ${sn[d.outroBeneficio]}`);
+  if (d.pessoas) l.push(`Pessoas da família na casa: ${d.pessoas}`);
+  if (d.renda != null) {
+    l.push(d.renda === 0 ? "Renda da família: nenhuma" : `Renda total da família: ${reais(d.renda)} por mês`);
+    l.push("(Bolsa Família e BPC não entram nessa conta)");
+  }
+  if (d.cadunico) l.push(`Cadastro Único atualizado: ${sn[d.cadunico]}`);
+  return l.map((t) => (t.startsWith("(") ? `   ${t}` : `• ${t}`)).join("\n");
+}
 
 function pergunta(e: Estado): Mensagem {
   switch (e.passo) {
@@ -28,33 +49,34 @@ function pergunta(e: Estado): Mensagem {
           "O BPC paga 1 salário mínimo por mês a idosos de 65 anos ou mais e a pessoas com deficiência, " +
           "de famílias com pouca renda. Não precisa ter pago o INSS.\n\n" +
           "São poucas perguntas. Nem todo mundo tem direito, mas verificar é de graça.\n\n" +
-          "Você pode tocar nos botões, escrever ou mandar um áudio. 🎤\n\n" + AVISO +
+          "Toque no botão, ou conte seu caso por escrito ou por áudio 🎤. Por exemplo:\n" +
+          "\"Tenho 70 anos, moro com minha esposa e vivemos com 800 reais.\"\n\n" + AVISO +
           "\n\nComo cuidamos dos seus dados: /privacidade",
         botoes: coluna(["🔎 Quero verificar", "comecar"]),
       };
     case "idade":
       return {
-        texto: "1️⃣ Qual é a idade de quem vai receber o benefício?",
+        texto: "Qual é a idade de quem vai receber o benefício?",
         botoes: coluna(["65 anos ou mais", "sim"], ["Menos de 65 anos", "nao"]),
       };
     case "deficiencia":
       return {
         texto:
-          "2️⃣ Essa pessoa tem alguma deficiência, ou um problema de saúde que dificulta a vida " +
+          "Essa pessoa tem alguma deficiência, ou um problema de saúde que dificulta a vida " +
           "e que dura (ou vai durar) 2 anos ou mais?",
         botoes: SIM_NAO,
       };
     case "beneficio":
       return {
         texto:
-          "3️⃣ Essa pessoa já recebe aposentadoria, pensão ou outro benefício do INSS?\n\n" +
+          "Essa pessoa já recebe aposentadoria, pensão ou outro benefício do INSS?\n\n" +
           "(Bolsa Família não conta aqui.)",
         botoes: SIM_NAO,
       };
     case "pessoas":
       return {
         texto:
-          "4️⃣ Quantas pessoas da família moram na mesma casa?\n\n" +
+          "Quantas pessoas da família moram na mesma casa?\n\n" +
           "Conte quem vai receber o benefício e também: marido, esposa ou companheiro(a), pais, " +
           "e irmãos, filhos e enteados solteiros.",
         botoes: [["1", "2", "3", "4"], ["5", "6", "7", "8"]].map((l) => l.map((n) => ({ texto: n, valor: n }))),
@@ -62,7 +84,7 @@ function pergunta(e: Estado): Mensagem {
     case "renda":
       return {
         texto:
-          "5️⃣ Somando todas essas pessoas, quanto a família ganha por mês?\n\n" +
+          "Somando todas essas pessoas, quanto a família ganha por mês?\n\n" +
           "Escreva ou fale só o total. Exemplo: 800 reais.\n\n" +
           "NÃO some:\n• Bolsa Família\n• BPC ou benefício do INSS de até 1 salário mínimo " +
           "que outro idoso ou pessoa com deficiência da casa já recebe",
@@ -75,8 +97,13 @@ function pergunta(e: Estado): Mensagem {
       };
     case "cadunico":
       return {
-        texto: "6️⃣ Última pergunta: a família está no Cadastro Único (CadÚnico), atualizado nos últimos 2 anos?",
+        texto: "Última pergunta: a família está no Cadastro Único (CadÚnico), atualizado nos últimos 2 anos?",
         botoes: SIM_NAO,
+      };
+    case "resumo":
+      return {
+        texto: "Entendi isto:\n\n" + resumir(e.pendente ?? {}) + "\n\nEstá tudo certo?",
+        botoes: coluna(["✅ Está certo", "sim"], ["✏️ Não, pergunte de novo", "nao"]),
       };
     case "fim":
       return { texto: "Quer verificar de novo?", botoes: coluna(["🔄 Verificar de novo", "comecar"]) };
@@ -154,6 +181,25 @@ function interpretar(passo: Passo, texto: string): string | null {
   }
 }
 
+/** Primeira pergunta ainda sem resposta, ou null se já dá para avaliar. */
+function proximo(d: Dados): Passo | null {
+  if (d.idoso === undefined) return "idade";
+  if (!d.idoso && d.deficiencia === undefined) return "deficiencia";
+  if (!d.idoso && d.deficiencia === "nao") return null;
+  if (d.outroBeneficio === undefined) return "beneficio";
+  if (d.pessoas === undefined) return "pessoas";
+  if (d.renda === undefined) return "renda";
+  return d.cadunico === undefined ? "cadunico" : null;
+}
+
+/** Respostas curtas são lidas sem IA. A IA só entra quando a pessoa conta o caso dela. */
+export function precisaExtrair(e: Estado, texto: string): boolean {
+  const palavras = texto.trim().split(/\s+/).length;
+  if (e.passo === "inicio" || e.passo === "fim") return palavras >= 3;
+  return palavras > 6 || (palavras >= 2 && interpretar(e.passo, texto) === null);
+}
+export const perguntaAtual = (e: Estado) => pergunta(e).texto;
+
 export const novo = (): Estado => ({ passo: "inicio", dados: {} });
 export const abrir = (): Turno => ({ estado: novo(), mensagens: [pergunta(novo())] });
 
@@ -162,6 +208,15 @@ export function responder(e: Estado, entrada: Entrada): Turno {
 
   if (entrada.tipo === "botao" && entrada.passo !== e.passo) {
     return repetir("Esse botão era de outra pergunta. Vamos continuar daqui:");
+  }
+  if (entrada.tipo === "texto" && entrada.dados && Object.keys(entrada.dados).length) {
+    const recomeco = e.passo === "inicio" || e.passo === "fim";
+    const estado: Estado = {
+      passo: "resumo",
+      dados: recomeco ? {} : e.dados,
+      pendente: { ...e.pendente, ...entrada.dados },
+    };
+    return { estado, mensagens: [pergunta(estado)] };
   }
   const v = entrada.tipo === "botao" ? entrada.valor : interpretar(e.passo, entrada.texto);
   if (v === null) return repetir("Desculpe, não entendi. 🙏 Pode tocar em um botão ou responder de outro jeito?");
@@ -176,6 +231,12 @@ export function responder(e: Estado, entrada: Entrada): Turno {
     return { estado, mensagens: [resultado(dados), pergunta(estado)] };
   };
 
+  const avancar = (novos: Partial<Dados> = {}): Turno => {
+    const dados = { ...e.dados, ...novos };
+    const passo = proximo(dados);
+    return passo ? ir(passo, novos) : encerrar(dados);
+  };
+
   switch (e.passo) {
     case "inicio":
     case "fim": {
@@ -183,21 +244,21 @@ export function responder(e: Estado, entrada: Entrada): Turno {
       return { estado, mensagens: [pergunta(estado)] };
     }
     case "idade":
-      return v === "sim" ? ir("beneficio", { idoso: true }) : ir("deficiencia", { idoso: false });
+      return avancar({ idoso: v === "sim" });
     case "deficiencia":
-      return v === "nao"
-        ? encerrar({ ...e.dados, deficiencia: "nao" })
-        : ir("beneficio", { deficiencia: v as Resposta });
+      return avancar({ deficiencia: v as Resposta });
     case "beneficio":
-      return ir("pessoas", { outroBeneficio: v as Resposta });
+      return avancar({ outroBeneficio: v as Resposta });
     case "pessoas":
-      return ir("renda", { pessoas: Number(v) });
+      return avancar({ pessoas: Number(v) });
     case "renda":
-      if (v === "naosei") return ir("cadunico", { renda: null });
-      return entrada.tipo === "botao" ? ir("cadunico", { renda: Number(v) }) : ir("confirma", {}, Number(v));
+      if (v === "naosei") return avancar({ renda: null });
+      return entrada.tipo === "botao" ? avancar({ renda: Number(v) }) : ir("confirma", {}, Number(v));
     case "confirma":
-      return v === "sim" ? ir("cadunico", { renda: e.rendaLida }) : ir("renda");
+      return v === "sim" ? avancar({ renda: e.rendaLida }) : ir("renda");
     case "cadunico":
-      return encerrar({ ...e.dados, cadunico: v as Resposta });
+      return avancar({ cadunico: v as Resposta });
+    case "resumo":
+      return avancar(v === "sim" ? e.pendente : {});
   }
 }

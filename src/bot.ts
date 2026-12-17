@@ -1,6 +1,9 @@
 // Ligação com o Telegram, usada tanto no PC (index.ts) quanto na Cloudflare (worker.ts).
 import { Bot, BotError, GrammyError, InlineKeyboard, type Context } from "grammy";
-import { abrir, novo, responder, type Entrada, type Estado, type Turno } from "./conversa.ts";
+import {
+  abrir, novo, perguntaAtual, precisaExtrair, responder, type Entrada, type Estado, type Turno,
+} from "./conversa.ts";
+import type { Dados } from "./regras.ts";
 
 export interface Loja {
   ler(chat: number): Promise<Estado | undefined>;
@@ -12,8 +15,10 @@ export interface Opcoes {
   token: string;
   loja: Loja;
   transcrever(ogg: Uint8Array): Promise<string>;
-  /** Frase que explica onde o áudio é transcrito. */
-  privacidadeAudio: string;
+  /** Anota os dados de uma mensagem livre. Sem isso, só respostas curtas são entendidas. */
+  extrair?(texto: string, pergunta: string): Promise<Partial<Dados>>;
+  /** Frase que explica onde áudio e texto são processados. */
+  privacidadeIA: string;
   apiRoot?: string;
 }
 
@@ -31,7 +36,7 @@ export function descreverErro(e: unknown): string {
   return erro instanceof Error ? `${erro.name}: ${erro.message}` : "desconhecido";
 }
 
-export function criarBot({ token, loja, transcrever, privacidadeAudio, apiRoot }: Opcoes): Bot {
+export function criarBot({ token, loja, transcrever, extrair, privacidadeIA, apiRoot }: Opcoes): Bot {
   const raiz = apiRoot || "https://api.telegram.org";
   const bot = new Bot(token, { client: { apiRoot: raiz } });
 
@@ -51,6 +56,20 @@ export function criarBot({ token, loja, transcrever, privacidadeAudio, apiRoot }
   const tratar = async (ctx: Context, entrada: Entrada) =>
     enviar(ctx, responder((await loja.ler(ctx.chat!.id)) ?? novo(), entrada));
 
+  async function tratarTexto(ctx: Context, texto: string) {
+    const estado = (await loja.ler(ctx.chat!.id)) ?? novo();
+    let dados: Partial<Dados> | undefined;
+    if (extrair && precisaExtrair(estado, texto)) {
+      await ctx.replyWithChatAction("typing").catch(() => {});
+      try {
+        dados = await extrair(texto, perguntaAtual(estado));
+      } catch (e) {
+        console.error("Erro ao entender o texto:", descreverErro(e)); // segue pelas perguntas normais
+      }
+    }
+    await tratar(ctx, { tipo: "texto", texto, dados });
+  }
+
   const privado = bot.chatType("private");
 
   privado.command(["start", "recomecar"], (ctx) => enviar(ctx, abrir()));
@@ -63,7 +82,7 @@ export function criarBot({ token, loja, transcrever, privacidadeAudio, apiRoot }
       "🔒 Seus dados\n\n" +
         "• Usamos suas respostas só para fazer esta verificação.\n" +
         "• Apagamos as respostas ao mostrar o resultado, ou após 1 hora sem uso.\n" +
-        `• ${privacidadeAudio}\n` +
+        `• ${privacidadeIA}\n` +
         "• As mensagens continuam na sua conversa do Telegram. Você pode apagar a conversa quando quiser.\n" +
         "• Para apagar as respostas agora, toque em /apagar",
     ),
@@ -81,7 +100,7 @@ export function criarBot({ token, loja, transcrever, privacidadeAudio, apiRoot }
       await ctx.reply("🔒 Isso parece um CPF. Não precisamos dele, e você não deve mandar para desconhecidos.");
       return;
     }
-    await tratar(ctx, { tipo: "texto", texto: ctx.message.text });
+    await tratarTexto(ctx, ctx.message.text);
   });
 
   privado.on("message:voice", async (ctx) => {
@@ -103,7 +122,7 @@ export function criarBot({ token, loja, transcrever, privacidadeAudio, apiRoot }
       return;
     }
     await ctx.reply(`🎤 Ouvi: "${texto}"`);
-    await tratar(ctx, { tipo: "texto", texto });
+    await tratarTexto(ctx, texto);
   });
 
   privado.on("message", (ctx) =>
